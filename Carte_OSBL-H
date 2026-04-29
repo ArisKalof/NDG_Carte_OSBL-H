@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>NDG — Carte des logements communautaires</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Segoe UI',Arial,sans-serif; height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+
+#header { background:#1B3A5C; color:white; padding:12px 20px; display:flex; align-items:center; justify-content:space-between; flex-shrink:0; z-index:1000; }
+#header h1 { font-size:16px; font-weight:700; }
+#header p  { font-size:11px; color:#AECCE8; margin-top:2px; }
+
+#legend-bar { background:white; padding:8px 20px; display:flex; gap:18px; align-items:center; flex-wrap:wrap; border-bottom:1px solid #dde4ee; font-size:11px; flex-shrink:0; }
+.leg { display:flex; align-items:center; gap:6px; }
+.leg-dot { width:13px; height:13px; border-radius:50%; border:2px solid rgba(0,0,0,0.12); flex-shrink:0; }
+.leg-line { width:24px; height:3px; border-radius:2px; }
+
+#map { flex:1; }
+
+#panel { position:fixed; top:0; right:-440px; width:420px; height:100vh; background:white; box-shadow:-4px 0 24px rgba(0,0,0,0.18); transition:right .3s ease; z-index:3000; display:flex; flex-direction:column; overflow:hidden; }
+#panel.open { right:0; }
+
+#ph { background:#1B3A5C; color:white; padding:16px 18px 14px; flex-shrink:0; position:relative; }
+#ph-type  { font-size:9px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; color:#7EAFD4; margin-bottom:4px; }
+#ph-title { font-size:17px; font-weight:700; line-height:1.3; padding-right:28px; }
+#ph-sub   { font-size:11px; color:#AECCE8; margin-top:4px; }
+#close-btn { position:absolute; top:12px; right:14px; background:none; border:none; color:white; font-size:22px; cursor:pointer; opacity:.7; line-height:1; }
+#close-btn:hover { opacity:1; }
+
+#pb { overflow-y:auto; flex:1; padding:16px 18px; }
+
+.chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
+.chip { font-size:11px; font-weight:600; padding:4px 10px; border-radius:20px; background:#EDF4FB; color:#1B3A5C; }
+.chip.u { background:#FEF3C7; color:#92400E; }
+.chip.p { background:#D1FAE5; color:#065F46; }
+.chip.f { background:#EDE9FE; color:#4C1D95; }
+.chip.h { background:#FEE2E2; color:#991B1B; }
+
+.sec { margin-bottom:14px; }
+.sec-lbl { font-size:9px; font-weight:700; letter-spacing:.9px; text-transform:uppercase; color:#2E6DA4; margin-bottom:5px; padding-bottom:4px; border-bottom:1px solid #e4eff8; }
+.sec-val { font-size:12.5px; color:#333; line-height:1.6; }
+
+.ir { display:flex; gap:8px; margin-bottom:4px; align-items:flex-start; }
+.il { font-size:10.5px; color:#888; min-width:80px; font-weight:600; margin-top:1px; flex-shrink:0; }
+.iv { font-size:12px; color:#333; flex:1; line-height:1.5; }
+a.iv { color:#2E6DA4; text-decoration:none; }
+a.iv:hover { text-decoration:underline; }
+
+.unit-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin-top:6px; }
+.ug-cell { background:#f5f8fc; border-radius:6px; padding:6px 4px; text-align:center; }
+.ug-val { font-size:15px; font-weight:700; color:#1B3A5C; }
+.ug-lbl { font-size:9px; color:#888; margin-top:1px; }
+
+.org-label { background:white; border:1px solid #c8d8e8; border-radius:4px; padding:2px 7px; font-size:10px; font-weight:600; color:#1B3A5C; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,0.12); pointer-events:none; }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <div>
+    <h1>Carte des logements communautaires — NDG</h1>
+    <p>Cliquez sur un marqueur pour voir tous les détails &middot; 17 projets cartographiés</p>
+  </div>
+</div>
+
+<div id="legend-bar">
+  <strong style="color:#555;">Type :</strong>
+  <div class="leg"><div class="leg-dot" style="background:#2E6DA4"></div> OSBL-H</div>
+  <div class="leg"><div class="leg-dot" style="background:#B45309"></div> OBNL</div>
+  <div style="border-left:1px solid #ddd;height:16px;margin:0 4px;"></div>
+  <div class="leg"><div class="leg-line" style="background:#2E6DA4;border:1px dashed #2E6DA4;height:0;border-top-width:2px;"></div>&nbsp;Limite NDG</div>
+</div>
+
+<div id="map"></div>
+
+<div id="panel">
+  <div id="ph">
+    <div id="ph-type"></div>
+    <div id="ph-title"></div>
+    <div id="ph-sub"></div>
+    <button id="close-btn" onclick="closePanel()">&#x2715;</button>
+  </div>
+  <div id="pb"></div>
+</div>
+
+<script>
+const locations = [{"type":"OSBL-H","org":"Chez Soi Notre-Dame-de-Grace","project":"-","address":"3825 boulevard Cavendish, Montréal QC H4B 2N4","clientele":"Personnes âgées","units":"194","vacant":"","chambre":"103","studio":"8","cc1":"71","cc2":"12","cc3":"","cc4":"","cc5":"","adapted":"91","psl":"91","hebergement":"Permanent","postal":"H4B 2N4","tel":"T 514-488-6985  F 514-488-1205","board":"","president":"","gestion":"","contact":"Anne-Marie McLaughlin, Project Manager","email":"admin@chezsoindg.com","financement":"LAQ","fohm":"OUI","fohm_support":"OUI","criteres":"Résidence pour aînés autonomes de 65 ans et plus à faible revenu. Le loyer est subventionné à 25 % du revenu via le PSL, et les repas sont inclus partiellement dans le loyer.","couts":"","referal":"Contact direct avec l'organisme (514-488-6985) ou référence via un travailleur social du CLSC NDG/Cavendish.","lng":-73.6297306,"lat":45.4643607},{"type":"OSBL-H","org":"Les Habitations Adaptees et Accessibles Tango","project":"-","address":"4235 Av. Prince-of-Wales, Montréal, QC H4B 0A2","clientele":"Adultes âgés de 18 à 55 ans vivant avec un handicap physique. Incapacités motrices avec ou sans déficience cognitive légère, Catégorie 2, Iso SMAF 4 et 6.","units":"15","vacant":"","chambre":"15","studio":"","cc1":"15","cc2":"","cc3":"","cc4":"","cc5":"","adapted":"15","psl":"15","hebergement":"Permanent","postal":"H4B 2K9","tel":"514-487-5080","board":"","president":"","gestion":"","contact":"Hawa Touré, Directrice des services","email":"tango.habitation@gmail.com","financement":"ACL","fohm":"OUI","fohm_support":"OUI","criteres":"Être détenteur d'une carte de la RAMQ. Priorité aux personnes du territoire CIUSSS Centre-ouest. Être admissible au PSL ou au PAD ou être en mesure d'assumer le coût du loyer.","couts":"25 % du revenu pour le loyer (PSL). Environ 300 $ pour la nourriture.","referal":"Prise de rendez-vous spontanée ou sur recommandation d'un professionnel de santé → évaluation au CLSC, entretien de dépistage.","lng":-73.630873,"lat":45.463746},{"type":"OSBL-H","org":"Habitations Communautaire NDG","project":"Projet Grand","address":"2035 Grand Blvd., Montréal, QC H4B 1T7","clientele":"Besoins particuliers (2035) — Couples et personnes seules (2045)","units":"26","vacant":"","chambre":"","studio":"","cc1":"","cc2":"","cc3":"","cc4":"","cc5":"","adapted":"","psl":"","hebergement":"Permanent","postal":"H4B 1T7","tel":"","board":"","president":"","gestion":"Gérer son quartier","contact":"Marc Arthur Jean, Manager","email":"majean@gerersonquartier.com","financement":"ACL","fohm":"OUI","fohm_support":"OUI","criteres":"Logements communautaires abordables pour personnes à faible revenu ayant des besoins particuliers, des couples ou des individus seuls. Les unités subventionnées suivent les 7 critères d'admissibilité de l'OMHM.","couts":"Abordables et en dessous du marché.","referal":"Contact direct avec l'organisme.","lng":-73.617283,"lat":45.464273},{"type":"OSBL-H","org":"Habitations Communautaire NDG","project":"Projet Walkley — 5365","address":"5365 ave Walkley","clientele":"Familles, couples et personnes seules","units":"21","vacant":"","chambre":"","studio":"","cc1":"","cc2":"","cc3":"","cc4":"","cc5":"","adapted":"","psl":"","hebergement":"Permanent","postal":"H4V 2M6","tel":"514-588-0556","board":"","president":"","gestion":"Gérer son quartier","contact":"Marc Arthur Jean, Manager","email":"majean@gerersonquartier.com","financement":"ACL","fohm":"OUI","fohm_support":"OUI","criteres":"Logements communautaires abordables pour personnes à faible revenu.","couts":"Abordables et en dessous du marché.","referal":"Contact direct avec l'organisme.","lng":-73.64774039,"lat":45.46941198},{"type":"OSBL-H","org":"Habitations Communautaire NDG","project":"Projet Walkley — 5375","address":"5375 ave Walkley","clientele":"Familles, couples et personnes seules","units":"25","vacant":"","chambre":"","studio":"","cc1":"","cc2":"","cc3":"","cc4":"","cc5":"","adapted":"","psl":"","hebergement":"Permanent","postal":"H4V 2M6","tel":"514-588-0557","board":"","president":"","gestion":"Gérer son quartier","contact":"Marc Arthur Jean, Manager","email":"majean@gerersonquartier.com","financement":"ACL","fohm":"OUI","fohm_support":"OUI","criteres":"Logements communautaires abordables pour personnes à faible revenu.","couts":"Abordables et en dessous du marché.","referal":"Contact direct avec l'organisme.","lng":-73.647873,"lat":45.469565},{"type":"OSBL-H","org":"Habitations Communautaire NDG","project":"Projet Walkley — 4850","address":"4850 ave Walkley","clientele":"Familles, couples et personnes seules","units":"16","vacant":"","chambre":"","studio":"","cc1":"","cc2":"","cc3":"","cc4":"","cc5":"","adapted":"","psl":"","hebergement":"Permanent","postal":"H4V 2M6","tel":"514-588-0558","board":"","president":"","gestion":"Gérer son quartier","contact":"Marc Arthur Jean, Manager","email":"majean@gerersonquartier.com","financement":"ACL","fohm":"OUI","fohm_support":"OUI","criteres":"Logements communautaires abordables pour personnes à faible revenu.","couts":"Abordables et en dessous du marché.","referal":"Contact direct avec l'organisme.","lng":-73.640754,"lat":45.466226},{"type":"OSBL-H","org":"Habitations Communautaire NDG","project":"Projet Walkley — 4870","address":"4870 ave Walkley","clientele":"Familles, couples et personnes seules","units":"16","vacant":"","chambre":"","studio":"","cc1":"","cc2":"","cc3":"","cc4":"","cc5":"","adapted":"","psl":"","hebergement":"Permanent","postal":"H4V 2M6","tel":"514-588-0559","board":"","president":"","gestion":"Gérer son quartier","contact":"Marc Arthur Jean, Manager","email":"majean@gerersonquartier.com","financement":"ACL","fohm":"OUI","fohm_support":"OUI","criteres":"Logements communautaires abordables pour personnes à faible revenu.","couts":"Abordables et en dessous du marché.","referal":"Contact direct avec l'organisme.","lng":-73.641023,"lat":45.466334},{"type":"OSBL-H","org":"Habitations Communautaire NDG","project":"Projet Walkley — 4890","address":"4890 ave Walkley","clientele":"Familles, couples et personnes seules","units":"13","vacant":"","chambre":"","studio":"","cc1":"","cc2":"","cc3":"","cc4":"","cc5":"","adapted":"","psl":"","hebergement":"Permanent","postal":"H4V 2M6","tel":"514-588-0560","board":"","president":"","gestion":"Gérer son quartier","contact":"Marc Arthur Jean, Manager","email":"majean@gerersonquartier.com","financement":"ACL","fohm":"OUI","fohm_support":"OUI","criteres":"Logements communautaires abordables pour personnes à faible revenu.","couts":"Abordables et en dessous du marché.","referal":"Contact direct avec l'organisme.","lng":-73.641305,"lat":45.466442},{"type":"OSBL-H","org":"Habitations Communautaire NDG","project":"Projet Walkley — 5140-5142","address":"5140-5142 ave Walkley","clientele":"Familles, couples et personnes seules","units":"12","vacant":"","chambre":"","studio":"","cc1":"","cc2":"","cc3":"","cc4":"","cc5":"","adapted":"","psl":"","hebergement":"Permanent","postal":"H4V 2M6","tel":"514-588-0561","board":"","president":"","gestion":"Gérer son quartier","contact":"Marc Arthur Jean, Manager","email":"majean@gerersonquartier.com","financement":"ACL","fohm":"OUI","fohm_support":"OUI","criteres":"Logements communautaires abordables pour personnes à faible revenu.","couts":"Abordables et en dessous du marché.","referal":"Contact direct avec l'organisme.","lng":-73.6439872,"lat":45.46768835},{"type":"OSBL-H","org":"Habitations Communautaire NDG","project":"Projet Walkley — 5150-5152","address":"5150-5152 ave Walkley","clientele":"Familles, couples et personnes seules","units":"12","vacant":"","chambre":"","studio":"","cc1":"","cc2":"","cc3":"","cc4":"","cc5":"","adapted":"","psl":"","hebergement":"Permanent","postal":"H4V 2M6","tel":"514-588-0562","board":"","president":"","gestion":"Gérer son quartier","contact":"Marc Arthur Jean, Manager","email":"majean@gerersonquartier.com","financement":"ACL","fohm":"OUI","fohm_support":"OUI","criteres":"Logements communautaires abordables pour personnes à faible revenu.","couts":"Abordables et en dessous du marché.","referal":"Contact direct avec l'organisme.","lng":-73.64443083,"lat":45.46765373},{"type":"OSBL-H","org":"Logements communautaires et solidaires Grand","project":"-","address":"2160 Grand Blvd., Montréal, QC H4B 2W8","clientele":"Personnes seules","units":"90","vacant":"","chambre":"45","studio":"45","cc1":"","cc2":"","cc3":"","cc4":"","cc5":"","adapted":"-","psl":"45","hebergement":"Permanent","postal":"H3X 1Z5","tel":"514-586-6753","board":"","president":"","gestion":"NDG Community Council","contact":"Gulnar, Administrateur","email":"gmousa@mail.com","financement":"ACL","fohm":"OUI","fohm_support":"OUI","criteres":"Logements pour individus seuls à faible revenu. Les unités PSL exigent la citoyenneté canadienne ou résidence permanente, 12 mois de résidence au Québec dans les 24 derniers mois.","couts":"Abordables et en dessous du marché.","referal":"Contact direct avec l'organisme.","lng":-73.61935,"lat":45.46458},{"type":"OSBL-H","org":"Les Maisons Transitionnelles O3 (O3 On Our Own)","project":"-","address":"3970 Boul. Cavendish, Montréal, QC H4B 2N3","clientele":"Jeunes parents à faibles revenus (16–30 ans)","units":"95","vacant":"","chambre":"66","studio":"","cc1":"","cc2":"21","cc3":"8","cc4":"","cc5":"","adapted":"-","psl":"29","hebergement":"5 ans maximum","postal":"H4B 2N3","tel":"514-369-0757","board":"","president":"","gestion":"Gestion autonome","contact":"Amanda Murphy, Directrice Générale","email":"director@o3onourown.com","financement":"AccèsLogis Volet 3, PSL","fohm":"OUI","fohm_support":"OUI","criteres":"Parents de 16 à 30 ans à faible revenu avec au moins un enfant de moins de 5 ans, citoyens canadiens ou résidents permanents ayant vécu au Québec 12 des 24 derniers mois.","couts":"Abordables et en dessous du marché.","referal":"Contact direct avec l'organisme (514-369-0757) ou formulaire en ligne.","lng":-73.631028,"lat":45.4642932},{"type":"OBNL","org":"Societe Elizabeth Fry","project":"-","address":"5105 Chem. de la Côte-Saint-Antoine, Montréal, QC H4A 1N8","clientele":"Femmes judiciarisées en processus de réintégration sociale. Hébergement de transition pour femmes référées par un pénitencier.","units":"7","vacant":"","chambre":"0","studio":"","cc1":"","cc2":"","cc3":"","cc4":"","cc5":"7","adapted":"-","psl":"23","hebergement":"3 mois à 5 ans","postal":"H4A 1N8","tel":"514-489-2116","board":"","president":"","gestion":"","contact":"Alex Zajko, Coordonnateur","email":"","financement":"","fohm":"NON","fohm_support":"NON","criteres":"Hébergement de transition pour femmes et personnes de diverses identités de genre en libération conditionnelle d'un établissement provincial ou fédéral.","couts":"Sans coût","referal":"Référées par des agents de probation ou de libération conditionnelle des services correctionnels.","lng":-73.61129,"lat":45.478487},{"type":"OBNL","org":"Maison les étapes / Forward House","project":"-","address":"2240 Av. Girouard, Montréal, QC H4A 3C3","clientele":"Adultes avec troubles psychiatriques sévères","units":"3","vacant":"","chambre":"0","studio":"","cc1":"","cc2":"2","cc3":"6","cc4":"","cc5":"","adapted":"","psl":"","hebergement":"Temporaire","postal":"","tel":"514-488-9119","board":"","president":"","gestion":"","contact":"Christopher MacFadden, Principal Dirigeant","email":"maisonlesetapes@videotron.ca","financement":"","fohm":"NON","fohm_support":"NON","criteres":"Maisons de groupe pour adultes aux prises avec des difficultés psychiatriques, référés par un gestionnaire de cas du réseau de santé McGill.","couts":"510 $/mois (déjeuner et dîner inclus) pour deux foyers. 420 $/mois (repas non inclus) pour le troisième foyer.","referal":"Référence par un gestionnaire de cas dans le réseau de santé. Programme MIR Plus : travailleur social du réseau hospitalier McGill.","lng":-73.61111448,"lat":45.47191771},{"type":"OBNL","org":"Centre d'intervention de crise Tracom","project":"","address":"5469 Chem. de la Côte-Saint-Antoine, Montréal, QC H4A 1R1","clientele":"Personnes en détresse psychologique de 18 ans et plus","units":"10","vacant":"","chambre":"20","studio":"5","cc1":"5","cc2":"","cc3":"","cc4":"","cc5":"","adapted":"1","psl":"10","hebergement":"7–8 jours","postal":"H4B 1T6","tel":"514-483-3034 / 514-483-3033","board":"","president":"","gestion":"","contact":"Hugues LaForce, Directeur — Kelly MacKenzie, Adjoint","email":"direction@tracom.ca","financement":"","fohm":"NON","fohm_support":"NON","criteres":"Hébergement de crise à court terme pour adultes du territoire CDN–NDG vivant une situation de crise en santé mentale, suite à une évaluation clinique.","couts":"Gratuit","referal":"Contact direct — 24h/24, 7j/7. Aucune référence préalable requise.","lng":-73.61493633,"lat":45.47460316},{"type":"OBNL","org":"L'Entre Toit","project":"Saint-Jacques","address":"6177 Rue Saint-Jacques, Montréal, QC H4B 1T7","clientele":"Adultes avec problèmes de santé mentale et casier judiciaire, 18 ans et plus","units":"32","vacant":"","chambre":"32","studio":"32","cc1":"","cc2":"","cc3":"","cc4":"","cc5":"","adapted":"","psl":"","hebergement":"Temporaire","postal":"H4B 1T7","tel":"514-846-3202","board":"","president":"","gestion":"","contact":"Véronique Lejour, Directrice générale","email":"veronique.lejour@lentretoit.org","financement":"","fohm":"Oui (membre associé)","fohm_support":"NON","criteres":"Hébergement transitoire en groupe pour adultes ayant des problèmes de santé mentale combinés à des démêlés judiciaires et/ou une dépendance.","couts":"","referal":"Référés par le système correctionnel ou les équipes de santé mentale.","lng":-73.61644386,"lat":45.46412805},{"type":"OBNL","org":"L'Abri en Ville","project":"","address":"2352 Duvernay St, Montreal, Quebec H3J 2X1","clientele":"Adultes atteints d'un désordre psychiatrique (schizophrénie principalement)","units":"6","vacant":"","chambre":"18","studio":"0","cc1":"","cc2":"0","cc3":"6","cc4":"","cc5":"","adapted":"","psl":"","hebergement":"Permanent","postal":"","tel":"514-932-2199","board":"","president":"","gestion":"","contact":"Stewart Campbell / K. Star Gale, Chef d'équipe","email":"","financement":"","fohm":"NON","fohm_support":"NON","criteres":"Logements permanents partagés pour adultes diagnostiqués avec une maladie mentale grave, capables d'une certaine autonomie dans la vie quotidienne.","couts":"Environ 500–700 $/mois (tiers d'un appartement 3 chambres).","referal":"Par référence d'un professionnel de la santé mentale, d'une famille, d'un CLSC ou d'un refuge, ou par auto-référence.","lng":-73.57279933,"lat":45.48340585}];
+
+const ndgBoundary = [[45.478366,-73.629924],[45.478381,-73.629201],[45.479257,-73.624576],[45.479718,-73.623698],[45.481532,-73.621978],[45.48302,-73.619816],[45.483434,-73.6188],[45.483498,-73.617948],[45.483403,-73.616564],[45.48364,-73.615571],[45.48379,-73.615003],[45.483545,-73.614461],[45.4834,-73.614138],[45.483194,-73.613681],[45.483028,-73.613312],[45.482861,-73.612943],[45.482695,-73.612573],[45.481959,-73.613026],[45.480671,-73.61434],[45.479743,-73.612408],[45.479145,-73.61107],[45.47887,-73.610459],[45.478652,-73.609993],[45.478535,-73.609734],[45.478403,-73.609442],[45.478299,-73.609212],[45.4782,-73.608988],[45.478042,-73.608631],[45.477896,-73.608316],[45.477694,-73.607865],[45.477543,-73.607533],[45.477441,-73.607308],[45.477289,-73.606974],[45.47714,-73.606647],[45.476876,-73.606067],[45.476755,-73.605803],[45.477017,-73.604997],[45.476721,-73.604335],[45.476465,-73.603762],[45.476356,-73.603519],[45.476174,-73.603111],[45.47576,-73.602185],[45.475307,-73.601171],[45.476009,-73.595765],[45.475002,-73.595754],[45.474804,-73.595841],[45.47461,-73.595924],[45.474425,-73.596004],[45.47424,-73.596084],[45.474056,-73.596164],[45.473854,-73.596251],[45.473649,-73.59634],[45.47344,-73.596431],[45.473366,-73.596464],[45.472578,-73.597938],[45.471881,-73.599089],[45.470054,-73.601272],[45.469103,-73.603169],[45.467287,-73.605846],[45.466288,-73.608266],[45.464858,-73.612063],[45.46223,-73.618228],[45.458659,-73.624325],[45.455345,-73.628534],[45.450776,-73.635296],[45.450939,-73.635722],[45.451136,-73.636235],[45.451267,-73.636577],[45.451464,-73.637091],[45.451726,-73.637775],[45.451923,-73.638288],[45.45212,-73.638802],[45.452225,-73.639077],[45.452495,-73.639762],[45.452703,-73.640295],[45.452908,-73.640825],[45.453167,-73.641493],[45.453273,-73.641765],[45.45338,-73.642042],[45.453629,-73.6427],[45.454093,-73.643886],[45.454195,-73.644146],[45.454293,-73.644397],[45.45436,-73.644567],[45.454493,-73.644908],[45.454564,-73.645089],[45.454693,-73.645419],[45.454764,-73.645601],[45.454931,-73.646027],[45.455091,-73.646439],[45.455185,-73.646682],[45.455254,-73.64686],[45.455382,-73.647192],[45.455518,-73.647542],[45.455595,-73.647741],[45.455701,-73.648015],[45.455785,-73.648232],[45.45587,-73.648452],[45.455981,-73.648739],[45.456049,-73.648916],[45.456182,-73.64926],[45.456381,-73.649771],[45.456581,-73.650287],[45.456778,-73.6508],[45.456976,-73.651313],[45.457109,-73.651658],[45.457216,-73.651935],[45.457307,-73.65217],[45.457373,-73.652341],[45.457479,-73.652618],[45.457545,-73.652789],[45.457636,-73.653025],[45.457701,-73.653194],[45.457791,-73.653428],[45.457859,-73.653606],[45.457952,-73.653845],[45.458044,-73.654085],[45.458123,-73.654291],[45.458199,-73.654489],[45.458271,-73.654676],[45.458343,-73.654862],[45.45843,-73.655088],[45.458562,-73.655397],[45.458883,-73.65623],[45.459051,-73.656679],[45.459214,-73.657115],[45.459342,-73.65746],[45.459487,-73.65785],[45.459711,-73.658443],[45.461454,-73.658273],[45.462685,-73.656247],[45.462955,-73.655759],[45.466315,-73.653308],[45.467877,-73.651767],[45.469681,-73.649834],[45.470513,-73.64911],[45.471153,-73.648315],[45.472033,-73.647207],[45.473276,-73.645922],[45.47422,-73.643888],[45.474716,-73.642917],[45.475236,-73.642087],[45.476334,-73.640378],[45.476835,-73.639504],[45.476842,-73.638872],[45.476845,-73.638249],[45.476878,-73.637249],[45.476904,-73.636423],[45.477033,-73.6353],[45.477478,-73.63371],[45.477883,-73.632559],[45.478365,-73.629924],[45.478366,-73.629924]];
+
+// Map — CartoDB light (clean minimal streets)
+const map = L.map('map',{zoomControl:true}).setView([45.468,-73.625],14);
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{
+  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  maxZoom:19
+}).addTo(map);
+
+// NDG boundary — exact from shapefile
+L.polygon(ndgBoundary,{
+  color:'#2E6DA4', weight:2.5, opacity:0.9,
+  fillColor:'#2E6DA4', fillOpacity:0.05,
+  dashArray:'7,5'
+}).addTo(map).bindTooltip('Notre-Dame-de-Grâce',{
+  permanent:false, direction:'center', className:'org-label'
+});
+
+// Colors
+const typeColor={'OSBL-H':'#2E6DA4','OBNL':'#B45309'};
+function getColor(t){return typeColor[t]||'#555';}
+
+// Short display labels
+const shortLabel={
+  'Chez Soi Notre-Dame-de-Grace':'Chez Soi NDG',
+  'Les Habitations Adaptees et Accessibles Tango':'TANGO',
+  'Logements communautaires et solidaires Grand':'LCSG',
+  'Les Maisons Transitionnelles O3 (O3 On Our Own)':'O3 On Our Own',
+  "Centre d'intervention de crise Tracom":'Tracom',
+  'Societe Elizabeth Fry':'Elizabeth Fry',
+  'Maison les étapes / Forward House':'Forward House',
+  "L'Entre Toit":"L'Entre Toit",
+  "L'Abri en Ville":"L'Abri en Ville",
+  'Habitations Communautaire NDG':'HCNDG'
+};
+
+locations.forEach(loc=>{
+  const color=getColor(loc.type);
+  const icon=L.divIcon({
+    className:'',
+    html:`<div style="width:32px;height:32px;border-radius:50%;background:${color};border:3px solid white;box-shadow:0 2px 8px rgba(0,0,0,0.28);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;color:white;cursor:pointer;">${loc.type==='OSBL-H'?'O':'N'}</div>`,
+    iconSize:[32,32],iconAnchor:[16,16]
+  });
+
+  const marker=L.marker([loc.lat,loc.lng],{icon}).addTo(map);
+
+  // Label
+  let lbl=shortLabel[loc.org]||loc.org;
+  if(loc.org==='Habitations Communautaire NDG'&&loc.project&&loc.project!=='-'){
+    lbl='HCNDG — '+loc.project.replace('Projet Walkley — ','').replace('Projet ','');
+  }
+  L.marker([loc.lat,loc.lng],{
+    icon:L.divIcon({className:'org-label',html:lbl,iconAnchor:[-6,8]}),
+    interactive:false,zIndexOffset:-100
+  }).addTo(map);
+
+  marker.on('click',e=>{L.DomEvent.stopPropagation(e);openPanel(loc);});
+});
+
+// ── Panel functions ──
+function ir(l,v){if(!v||v==='-')return'';return`<div class="ir"><span class="il">${l}</span><span class="iv">${v}</span></div>`;}
+function irl(l,v){if(!v)return'';const e=v.trim().split(/\s+/)[0];return`<div class="ir"><span class="il">${l}</span><a class="iv" href="mailto:${e}">${e}</a></div>`;}
+function sec(l,c){if(!c)return'';return`<div class="sec"><div class="sec-lbl">${l}</div><div class="sec-val">${c}</div></div>`;}
+
+function unitBreakdown(loc){
+  const cols=[['Chambre',loc.chambre],['Studio',loc.studio],['1 CC',loc.cc1],['2 CC',loc.cc2],['3 CC',loc.cc3],['4 CC',loc.cc4],['5 CC+',loc.cc5]].filter(c=>c[1]&&c[1]!=='0'&&c[1]!=='-');
+  if(!cols.length)return'';
+  return`<div class="sec"><div class="sec-lbl">Répartition des unités</div><div class="unit-grid">${cols.map(c=>`<div class="ug-cell"><div class="ug-val">${c[1]}</div><div class="ug-lbl">${c[0]}</div></div>`).join('')}</div></div>`;
+}
+
+function openPanel(loc){
+  document.getElementById('ph-type').textContent=loc.type;
+  document.getElementById('ph-title').textContent=loc.org;
+  const parts=[];
+  if(loc.project&&loc.project!=='-')parts.push(loc.project);
+  parts.push(loc.address);
+  document.getElementById('ph-sub').textContent=parts.join(' · ');
+
+  const chips=[
+    loc.units?`<span class="chip u">&#127  ${loc.units} unités</span>`:'',
+    loc.psl?`<span class="chip p">PSL : ${loc.psl}</span>`:'',
+    loc.adapted&&loc.adapted!=='-'?`<span class="chip">${loc.adapted} adaptées</span>`:'',
+    loc.hebergement?`<span class="chip h">${loc.hebergement}</span>`:'',
+    loc.fohm&&loc.fohm.toUpperCase().startsWith('OUI')?`<span class="chip f">FOHM</span>`:'',
+  ].filter(Boolean).join('');
+
+  let html=`<div class="chips">${chips}</div>`;
+  html+=sec('Clientèle',loc.clientele);
+  html+=unitBreakdown(loc);
+  html+=sec("Critères d'admission",loc.criteres);
+  html+=sec('Coûts',loc.couts);
+  html+=sec('Voie de référence',loc.referal);
+
+  let contact='';
+  contact+=ir('Tél.',loc.tel);
+  contact+=irl('Courriel',loc.email);
+  contact+=ir('Personne-ressource',loc.contact);
+  contact+=ir('Gestion',loc.gestion);
+  contact+=ir('Financement',loc.financement);
+  contact+=ir('Membre FOHM',loc.fohm);
+  contact+=ir('Soutien FOHM',loc.fohm_support);
+  contact+=ir('Code postal',loc.postal);
+  if(contact)html+=`<div class="sec"><div class="sec-lbl">Contact & administration</div>${contact}</div>`;
+
+  document.getElementById('pb').innerHTML=html;
+  document.getElementById('panel').classList.add('open');
+}
+
+function closePanel(){document.getElementById('panel').classList.remove('open');}
+map.on('click',closePanel);
+</script>
+</body>
+</html>
